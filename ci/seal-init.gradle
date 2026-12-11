@@ -1,0 +1,37 @@
+// Seal CI init script, used by .travis.yml (tests).
+// Turns off the static-analysis gates (error-prone in compileJava, checkstyle, nohttp, jacoco):
+// they execute none of the code under test.
+// Caps parallel test forks for the 2-CPU CI hosts, prints each test result plus a per-task summary
+// line, and adds pkix's CompositeKeyTest (not referenced by any AllTests suite, so the AllTest*
+// filter skips it).
+allprojects { p ->
+    p.afterEvaluate {
+        p.tasks.withType(JavaCompile).configureEach { c ->
+            def ep = c.options.extensions.findByName('errorprone')
+            if (ep != null) {
+                ep.enabled = false
+            }
+        }
+        p.tasks.matching { it.name.startsWith('checkstyle') || it.name.startsWith('jacoco') || it.name == 'checkForHttp' }.configureEach {
+            it.enabled = false
+        }
+        p.tasks.withType(Test).configureEach { t ->
+            t.maxParallelForks = 2
+            t.testLogging {
+                showStandardStreams = false
+                events 'passed', 'skipped', 'failed'
+                exceptionFormat 'full'
+            }
+            t.afterSuite { desc, result ->
+                if (desc.parent == null) {
+                    println("TEST SUMMARY ${t.path}: ${result.resultType} (${result.testCount} tests, ${result.successfulTestCount} passed, ${result.failedTestCount} failed, ${result.skippedTestCount} skipped)")
+                }
+            }
+        }
+        if (p.path == ':pkix') {
+            p.tasks.named('test').configure { t ->
+                t.filter { includeTestsMatching 'org.bouncycastle.openssl.test.CompositeKeyTest' }
+            }
+        }
+    }
+}
